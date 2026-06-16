@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Trạm Quan Trắc Thời Tiết — Realtime</title>
+
+<!-- Firebase SDK -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+<!-- Chart.js -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+
+<style>
+  :root {
+    --bg: #0b0f12;
+    --panel: #12181d;
+    --panel-border: #232c33;
+    --ink: #e8edf0;
+    --ink-dim: #6b7882;
+    --safe: #34d399;
+    --danger: #f4533d;
+    --amber: #e8a23d;
+    --mono: 'SF Mono', 'Menlo', 'Consolas', monospace;
+    --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: var(--sans);
+    background: var(--bg);
+    background-image:
+      radial-gradient(circle at 15% 10%, rgba(52,211,153,0.04), transparent 40%),
+      radial-gradient(circle at 85% 90%, rgba(244,83,61,0.04), transparent 40%);
+    color: var(--ink);
+    min-height: 100vh;
+    padding: 24px 16px 60px;
+  }
+
+  .container { max-width: 1180px; margin: 0 auto; }
+
+  /* ---------- Header ---------- */
+  header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 28px;
+    border-bottom: 1px solid var(--panel-border);
+    padding-bottom: 18px;
+  }
+
+  .title-block .eyebrow {
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.12em;
+    color: var(--ink-dim);
+    text-transform: uppercase;
+  }
+
+  .title-block h1 {
+    font-size: 1.5rem;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    margin-top: 4px;
+  }
+
+  .header-right {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .status-pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    color: var(--ink-dim);
+  }
+
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--safe);
+    box-shadow: 0 0 8px var(--safe);
+    animation: pulse 2s infinite;
+  }
+
+  .dot.offline { background: #4a5560; box-shadow: none; animation: none; }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+  }
+
+  .sound-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 8px;
+    padding: 7px 12px;
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    color: var(--ink-dim);
+    cursor: pointer;
+    transition: border-color 0.2s, color 0.2s;
+  }
+
+  .sound-toggle:hover { border-color: #3a4650; }
+  .sound-toggle.active { color: var(--safe); border-color: rgba(52,211,153,0.35); }
+
+  /* ---------- Alert banner ---------- */
+  .alert-banner {
+    display: none;
+    background: linear-gradient(90deg, rgba(244,83,61,0.15), rgba(244,83,61,0.05));
+    border: 1px solid rgba(244,83,61,0.4);
+    color: var(--danger);
+    padding: 14px 18px;
+    border-radius: 10px;
+    margin-bottom: 22px;
+    font-family: var(--mono);
+    font-size: 0.85rem;
+    letter-spacing: 0.02em;
+  }
+
+  .alert-banner.show {
+    display: block;
+    animation: flash 1.4s infinite;
+  }
+
+  @keyframes flash {
+    0%, 100% { background: linear-gradient(90deg, rgba(244,83,61,0.18), rgba(244,83,61,0.05)); }
+    50% { background: linear-gradient(90deg, rgba(244,83,61,0.30), rgba(244,83,61,0.08)); }
+  }
+
+  /* ---------- Gauges ---------- */
+  .gauges {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 18px;
+    margin-bottom: 28px;
+  }
+
+  .gauge-card {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 16px;
+    padding: 22px 18px 18px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .gauge-card .label {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ink-dim);
+    margin-bottom: 14px;
+  }
+
+  .gauge-svg-wrap {
+    position: relative;
+    width: 168px;
+    height: 168px;
+  }
+
+  .gauge-svg-wrap svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+
+  .gauge-track {
+    fill: none;
+    stroke: #1d262c;
+    stroke-width: 12;
+  }
+
+  .gauge-fill {
+    fill: none;
+    stroke-width: 12;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 0.6s ease, stroke 0.4s ease;
+  }
+
+  .gauge-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .gauge-center .num {
+    font-family: var(--mono);
+    font-size: 2.1rem;
+    font-weight: 600;
+    line-height: 1;
+  }
+
+  .gauge-center .unit {
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    color: var(--ink-dim);
+    margin-top: 4px;
+  }
+
+  .gauge-range {
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    color: var(--ink-dim);
+    margin-top: 12px;
+  }
+
+  .gauge-status {
+    margin-top: 6px;
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    padding: 3px 10px;
+    border-radius: 20px;
+  }
+
+  .gauge-status.ok { color: var(--safe); background: rgba(52,211,153,0.12); }
+  .gauge-status.bad { color: var(--danger); background: rgba(244,83,61,0.14); }
+
+  /* Rain gauge - special variant (no arc, fill circle) */
+  .rain-circle {
+    width: 168px;
+    height: 168px;
+    border-radius: 50%;
+    border: 12px solid #1d262c;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    transition: border-color 0.4s ease, box-shadow 0.4s ease;
+  }
+
+  .rain-circle.safe { border-color: var(--safe); box-shadow: 0 0 22px rgba(52,211,153,0.18) inset; }
+  .rain-circle.alert { border-color: var(--danger); box-shadow: 0 0 22px rgba(244,83,61,0.22) inset; }
+
+  .rain-circle .icon { font-size: 2.1rem; line-height: 1; }
+  .rain-circle .text {
+    font-family: var(--mono);
+    font-size: 0.85rem;
+    font-weight: 600;
+    margin-top: 8px;
+    letter-spacing: 0.04em;
+  }
+
+  .rain-circle.safe .text { color: var(--safe); }
+  .rain-circle.alert .text { color: var(--danger); }
+
+  /* ---------- Charts ---------- */
+  .charts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 18px;
+  }
+
+  .chart-card {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 16px;
+    padding: 20px;
+  }
+
+  .chart-card h2 {
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-dim);
+    margin-bottom: 14px;
+    font-weight: 500;
+  }
+
+  .chart-wrap { position: relative; height: 240px; }
+
+  footer {
+    text-align: center;
+    color: var(--ink-dim);
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    margin-top: 26px;
+  }
+
+  @media (max-width: 860px) {
+    .gauges { grid-template-columns: 1fr; }
+    .charts { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <header>
+    <div class="title-block">
+      <div class="eyebrow">Weather IoT · ESP8266</div>
+      <h1>Trạm Quan Trắc Thời Tiết</h1>
+    </div>
+    <div class="header-right">
+      <button class="sound-toggle" id="soundToggle">🔇 Âm thanh: Tắt</button>
+      <div class="status-pill">
+        <span class="dot" id="statusDot"></span>
+        <span id="statusText">Đang kết nối...</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="alert-banner" id="alertBanner">⚠ CẢNH BÁO — một hoặc nhiều thông số đã vượt ngưỡng an toàn</div>
+
+  <div class="gauges">
+    <!-- Nhiệt độ -->
+    <div class="gauge-card">
+      <div class="label">Nhiệt độ</div>
+      <div class="gauge-svg-wrap">
+        <svg viewBox="0 0 168 168">
+          <circle class="gauge-track" cx="84" cy="84" r="72" />
+          <circle class="gauge-fill" id="tempArc" cx="84" cy="84" r="72"
+            stroke-dasharray="452.4" stroke-dashoffset="452.4" stroke="#34d399" />
+        </svg>
+        <div class="gauge-center">
+          <div class="num" id="tempNum">--</div>
+          <div class="unit">°C</div>
+        </div>
+      </div>
+      <div class="gauge-range" id="tempRange">Ngưỡng an toàn: --</div>
+      <div class="gauge-status ok" id="tempStatus">ỔN ĐỊNH</div>
+    </div>
+
+    <!-- Độ ẩm -->
+    <div class="gauge-card">
+      <div class="label">Độ ẩm</div>
+      <div class="gauge-svg-wrap">
+        <svg viewBox="0 0 168 168">
+          <circle class="gauge-track" cx="84" cy="84" r="72" />
+          <circle class="gauge-fill" id="humArc" cx="84" cy="84" r="72"
+            stroke-dasharray="452.4" stroke-dashoffset="452.4" stroke="#34d399" />
+        </svg>
+        <div class="gauge-center">
+          <div class="num" id="humNum">--</div>
+          <div class="unit">%</div>
+        </div>
+      </div>
+      <div class="gauge-range" id="humRange">Ngưỡng an toàn: --</div>
+      <div class="gauge-status ok" id="humStatus">ỔN ĐỊNH</div>
+    </div>
+
+    <!-- Ngập / mưa -->
+    <div class="gauge-card">
+      <div class="label">Trạng thái ngập</div>
+      <div class="rain-circle safe" id="rainCircle">
+        <div class="icon" id="rainIcon">☂️</div>
+        <div class="text" id="rainText">KHÔNG NGẬP</div>
+      </div>
+      <div class="gauge-range">Cảm biến mưa GPIO4</div>
+      <div class="gauge-status ok" id="rainStatus">ỔN ĐỊNH</div>
+    </div>
+  </div>
+
+  <div class="charts">
+    <div class="chart-card">
+      <h2>Nhiệt độ theo thời gian</h2>
+      <div class="chart-wrap"><canvas id="tempChart"></canvas></div>
+    </div>
+    <div class="chart-card">
+      <h2>Độ ẩm theo thời gian</h2>
+      <div class="chart-wrap"><canvas id="humChart"></canvas></div>
+    </div>
+  </div>
+
+  <footer>Cập nhật lần cuối: <span id="lastUpdate">--</span></footer>
+</div>
+
+<script>
+  // ====== CẤU HÌNH FIREBASE ======
+  const firebaseConfig = {
+    databaseURL: "https://weather-esp8266-264e6-default-rtdb.asia-southeast1.firebasedatabase.app"
+  };
+  firebase.initializeApp(firebaseConfig);
+  const db = firebase.database();
+
+  // ====== NGƯỠNG AN TOÀN (khớp với code Arduino) ======
+  const TEMP_MIN = 15.0, TEMP_MAX = 37.0;
+  const HUM_MIN = 25.0, HUM_MAX = 80.0;
+
+  // ====== DOM refs ======
+  const tempNum = document.getElementById('tempNum');
+  const humNum = document.getElementById('humNum');
+  const tempArc = document.getElementById('tempArc');
+  const humArc = document.getElementById('humArc');
+  const tempStatus = document.getElementById('tempStatus');
+  const humStatus = document.getElementById('humStatus');
+  const tempRange = document.getElementById('tempRange');
+  const humRange = document.getElementById('humRange');
+  const rainCircle = document.getElementById('rainCircle');
+  const rainIcon = document.getElementById('rainIcon');
+  const rainText = document.getElementById('rainText');
+  const rainStatus = document.getElementById('rainStatus');
+  const alertBanner = document.getElementById('alertBanner');
+  const lastUpdate = document.getElementById('lastUpdate');
+  const statusDot = document.getElementById('statusDot');
+  const statusText = document.getElementById('statusText');
+  const soundToggle = document.getElementById('soundToggle');
+
+  tempRange.textContent = `Ngưỡng an toàn: ${TEMP_MIN}–${TEMP_MAX}°C`;
+  humRange.textContent = `Ngưỡng an toàn: ${HUM_MIN}–${HUM_MAX}%`;
+
+  const CIRCUMFERENCE = 2 * Math.PI * 72; // ~452.4
+
+  // ====== Âm thanh cảnh báo (WebAudio, không cần file mp3) ======
+  let soundEnabled = false;
+  let audioCtx = null;
+  let alarmInterval = null;
+
+  function beep() {
+    if (!audioCtx) return;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'square';
+    osc.frequency.value = 880;
+    gain.gain.value = 0.15;
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.35);
+    osc.stop(audioCtx.currentTime + 0.35);
+  }
+
+  soundToggle.addEventListener('click', () => {
+    soundEnabled = !soundEnabled;
+    if (soundEnabled && !audioCtx) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    soundToggle.textContent = soundEnabled ? '🔊 Âm thanh: Bật' : '🔇 Âm thanh: Tắt';
+    soundToggle.classList.toggle('active', soundEnabled);
+    if (soundEnabled) beep(); // xác nhận đã bật
+  });
+
+  function setAlarm(active) {
+    if (active && soundEnabled && !alarmInterval) {
+      beep();
+      alarmInterval = setInterval(beep, 1500);
+    } else if (!active && alarmInterval) {
+      clearInterval(alarmInterval);
+      alarmInterval = null;
+    }
+  }
+
+  // ====== Cập nhật gauge nhiệt độ / độ ẩm ======
+  function updateGauge(value, min, max, arcEl, numEl, statusEl) {
+    numEl.textContent = value != null ? value.toFixed(1) : '--';
+    if (value == null) return;
+
+    const pct = Math.max(0, Math.min(1, (value - min) / (max - min)));
+    const offset = CIRCUMFERENCE * (1 - pct);
+    arcEl.style.strokeDashoffset = offset;
+
+    const outOfRange = value < min || value > max;
+    arcEl.style.stroke = outOfRange ? '#f4533d' : '#34d399';
+    statusEl.textContent = outOfRange ? 'VƯỢT NGƯỠNG' : 'ỔN ĐỊNH';
+    statusEl.classList.toggle('ok', !outOfRange);
+    statusEl.classList.toggle('bad', outOfRange);
+
+    return outOfRange;
+  }
+
+  // ====== Realtime listener ======
+  let lastDataTime = Date.now();
+
+  db.ref('sensor').on('value', (snapshot) => {
+    const data = snapshot.val();
+    if (!data) return;
+    lastDataTime = Date.now();
+
+    const tempBad = updateGauge(data.temp, TEMP_MIN, TEMP_MAX, tempArc, tempNum, tempStatus);
+    const humBad = updateGauge(data.hum, HUM_MIN, HUM_MAX, humArc, humNum, humStatus);
+
+    const isRain = data.rain === 'CO';
+    rainCircle.classList.toggle('safe', !isRain);
+    rainCircle.classList.toggle('alert', isRain);
+    rainIcon.textContent = isRain ? '⚠️' : '☂️';
+    rainText.textContent = isRain ? 'CÓ NGẬP / MƯA' : 'KHÔNG NGẬP';
+    rainStatus.textContent = isRain ? 'VƯỢT NGƯỠNG' : 'ỔN ĐỊNH';
+    rainStatus.classList.toggle('ok', !isRain);
+    rainStatus.classList.toggle('bad', isRain);
+
+    const anyAlert = tempBad || humBad || isRain || !!data.alert;
+    alertBanner.classList.toggle('show', anyAlert);
+    setAlarm(anyAlert);
+
+    lastUpdate.textContent = new Date().toLocaleString('vi-VN');
+    statusDot.classList.remove('offline');
+    statusText.textContent = 'Đang trực tuyến';
+  });
+
+  setInterval(() => {
+    if (Date.now() - lastDataTime > 30000) {
+      statusDot.classList.add('offline');
+      statusText.textContent = 'Mất kết nối thiết bị';
+    }
+  }, 5000);
+
+  // ====== Biểu đồ cột: Nhiệt độ & Độ ẩm theo thời gian (riêng biệt) ======
+  const MAX_POINTS = 30;
+
+  function makeBarChart(canvasId, label, color) {
+    const ctx = document.getElementById(canvasId).getContext('2d');
+    return new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels: [],
+        datasets: [{
+          label,
+          data: [],
+          backgroundColor: color,
+          borderRadius: 3,
+          maxBarThickness: 22,
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 250 },
+        scales: {
+          x: {
+            ticks: { color: '#6b7882', maxRotation: 0, autoSkip: true, maxTicksLimit: 6, font: { family: 'monospace', size: 10 } },
+            grid: { display: false }
+          },
+          y: {
+            ticks: { color: '#6b7882', font: { family: 'monospace', size: 10 } },
+            grid: { color: '#1d262c' }
+          }
+        },
+        plugins: { legend: { display: false } }
+      }
+    });
+  }
+
+  const tempChart = makeBarChart('tempChart', 'Nhiệt độ (°C)', '#f4533d');
+  const humChart = makeBarChart('humChart', 'Độ ẩm (%)', '#4dabf7');
+
+  function pushPoint(chart, value, label) {
+    chart.data.labels.push(label);
+    chart.data.datasets[0].data.push(value);
+    if (chart.data.labels.length > MAX_POINTS) {
+      chart.data.labels.shift();
+      chart.data.datasets[0].data.shift();
+    }
+    chart.update();
+  }
+
+  db.ref('history').limitToLast(MAX_POINTS).on('child_added', (snapshot) => {
+    const data = snapshot.val();
+    if (!data) return;
+    const label = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    pushPoint(tempChart, data.temp, label);
+    pushPoint(humChart, data.hum, label);
+  });
+</script>
+
+</body>
+</html>
