@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Giám Sát 4 Vị Trí · Nhiệt Độ - Độ Ẩm - Ngập Nước</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0B0F14; --panel:#111823; --panel-2:#0E141D; --line:#1E2A38;
+    --cyan:#3ECFCF; --amber:#F5A623; --red:#FF3B3B; --text:#E8EDF2; --muted:#7C8896;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;background:var(--bg);color:var(--text);font-family:'Space Grotesk',sans-serif;min-height:100vh;}
+  .mono{font-family:'JetBrains Mono',monospace;}
+  header{display:flex;justify-content:space-between;align-items:center;padding:20px 28px;
+    border-bottom:1px solid var(--line);background:linear-gradient(180deg,#0E141D,#0B0F14);
+    position:sticky;top:0;z-index:10;flex-wrap:wrap;gap:10px;}
+  header h1{font-size:18px;font-weight:600;margin:0;}
+  header h1 span{color:var(--muted);font-weight:400;}
+  #tom-tat{font-size:13px;color:var(--muted);}
+  .cham{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:6px;}
+  .cham.ok{background:var(--cyan);box-shadow:0 0 8px var(--cyan);}
+  .cham.warn{background:var(--amber);box-shadow:0 0 8px var(--amber);}
+  .cham.danger{background:var(--red);box-shadow:0 0 8px var(--red);}
+  main{padding:24px 28px 60px;}
+  .luoi{display:grid;grid-template-columns:repeat(2,1fr);gap:18px;max-width:1000px;margin:0 auto;}
+  @media(max-width:720px){.luoi{grid-template-columns:1fr;}}
+  .the{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px;
+    position:relative;transition:border-color .3s, box-shadow .3s;}
+  .the.bao-dong{border-color:var(--red);animation:strobe 1.1s ease-in-out infinite;}
+  @keyframes strobe{0%,100%{box-shadow:0 0 0 1px var(--red),0 0 14px rgba(255,59,59,.25);}
+    50%{box-shadow:0 0 0 1px var(--red),0 0 34px rgba(255,59,59,.55);}}
+  .the-top{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px;}
+  .ten-vi-tri{font-size:16px;font-weight:600;}
+  .id-vi-tri{font-size:11px;color:var(--muted);}
+  .badge{font-size:11px;padding:3px 9px;border-radius:20px;font-family:'JetBrains Mono',monospace;
+    display:flex;align-items:center;gap:6px;white-space:nowrap;}
+  .badge.online{background:rgba(62,207,207,.12);color:var(--cyan);}
+  .badge.offline{background:rgba(245,166,35,.12);color:var(--amber);}
+  .nhip{width:10px;height:10px;position:relative;}
+  .nhip .loi{width:10px;height:10px;border-radius:50%;background:var(--cyan);}
+  .nhip .song{position:absolute;top:0;left:0;width:10px;height:10px;border-radius:50%;
+    border:1px solid var(--cyan);opacity:.7;animation:ping 2s ease-out infinite;}
+  .the.offline-card .nhip .loi{background:var(--amber);}
+  .the.offline-card .nhip .song{border-color:var(--amber);animation:none;opacity:0;}
+  @keyframes ping{to{transform:scale(3.4);opacity:0;}}
+  .so-lieu{display:flex;gap:26px;margin:14px 0 16px;}
+  .so-lieu .khoi .nhan{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;}
+  .so-lieu .khoi .gia-tri{font-size:30px;font-weight:500;font-family:'JetBrains Mono',monospace;}
+  .so-lieu .khoi .gia-tri small{font-size:14px;color:var(--muted);margin-left:2px;}
+  .dong-ngap{margin-top:8px;padding:10px 12px;border-radius:8px;font-size:13px;
+    display:flex;justify-content:space-between;background:var(--panel-2);color:var(--muted);}
+  .the.bao-dong .dong-ngap{background:rgba(255,59,59,.14);color:#FFD6D6;font-weight:600;}
+  .chan-the{display:flex;justify-content:space-between;margin-top:14px;font-size:11px;color:var(--muted);}
+  footer{text-align:center;color:var(--muted);font-size:12px;padding:20px;border-top:1px solid var(--line);}
+  #chuong{position:fixed;bottom:20px;right:20px;background:var(--panel);border:1px solid var(--line);
+    padding:10px 16px;border-radius:30px;font-size:12px;color:var(--muted);cursor:pointer;
+    display:flex;align-items:center;gap:8px;z-index:20;}
+  #chuong.bat{color:var(--red);border-color:var(--red);}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🌊 Giám Sát 4 Vị Trí <span>· thời gian thực</span></h1>
+  <div><span id="tom-tat">Đang kết nối…</span></div>
+</header>
+
+<main><div class="luoi" id="luoi"></div></main>
+
+<footer>Dữ liệu đồng bộ trực tiếp từ Firebase Realtime Database</footer>
+<div id="chuong" onclick="batTatAmThanh()">🔔 Âm thanh: <span id="tt-am">tắt</span></div>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+  import { getDatabase, ref, onValue } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+
+  // ================= ĐIỀN CẤU HÌNH FIREBASE CỦA BẠN =================
+  const firebaseConfig = {
+  apiKey: "AIzaSy...",   // ← vẫn là chỗ giữ trống, chưa điền key thật
+  databaseURL: "https://weather-esp8266-264e6-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "weather-esp8266-264e6",
+};
+  // ⚠️ Vào Firebase Console -> Realtime Database -> Rules, đặt:
+  // { "rules": { "sensor": { ".read": true, ".write": true }, "history": { ".read": true, ".write": true } } }
+  // (cho phép board ghi và dashboard đọc công khai nhánh /sensor, /history)
+
+  const app = initializeApp(firebaseConfig);
+  const db = getDatabase(app);
+
+  const DANH_SACH = [
+    { id: "VITRI1", ten_mac_dinh: "Vị trí 1" },
+    { id: "VITRI2", ten_mac_dinh: "Vị trí 2" },
+    { id: "VITRI3", ten_mac_dinh: "Vị trí 3" },
+    { id: "VITRI4", ten_mac_dinh: "Vị trí 4" },
+  ];
+
+  const luoi = document.getElementById("luoi");
+  DANH_SACH.forEach(vt => {
+    const div = document.createElement("div");
+    div.className = "the";
+    div.id = "the-" + vt.id;
+    div.innerHTML = `
+      <div class="the-top">
+        <div>
+          <div class="ten-vi-tri" id="ten-${vt.id}">${vt.ten_mac_dinh}</div>
+          <div class="id-vi-tri mono">${vt.id}</div>
+        </div>
+        <div class="badge offline" id="badge-${vt.id}">
+          <span class="nhip"><span class="song"></span><span class="loi"></span></span>
+          <span id="badge-text-${vt.id}">chưa có dữ liệu</span>
+        </div>
+      </div>
+      <div class="so-lieu">
+        <div class="khoi">
+          <div class="nhan">Nhiệt độ</div>
+          <div class="gia-tri mono"><span id="temp-${vt.id}">--</span><small>°C</small></div>
+        </div>
+        <div class="khoi">
+          <div class="nhan">Độ ẩm</div>
+          <div class="gia-tri mono"><span id="hum-${vt.id}">--</span><small>%</small></div>
+        </div>
+      </div>
+      <div class="dong-ngap" id="flood-${vt.id}">💧 Không phát hiện ngập</div>
+      <div class="chan-the">
+        <span></span>
+        <span class="mono" id="time-${vt.id}">cập nhật: --</span>
+      </div>
+    `;
+    luoi.appendChild(div);
+  });
+
+  // ============== ÂM THANH CẢNH BÁO ==============
+  let amThanhBat = false, audioCtx, oscillator, dangKeu = false;
+  window.batTatAmThanh = function () {
+    amThanhBat = !amThanhBat;
+    document.getElementById("chuong").classList.toggle("bat", amThanhBat);
+    document.getElementById("tt-am").textContent = amThanhBat ? "bật" : "tắt";
+    if (!amThanhBat) dungCoi();
+  };
+  function batCoi() {
+    if (!amThanhBat || dangKeu) return;
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    oscillator = audioCtx.createOscillator();
+    const gainNode = audioCtx.createGain();
+    oscillator.type = "sawtooth"; gainNode.gain.value = 0.06;
+    oscillator.connect(gainNode).connect(audioCtx.destination);
+    oscillator.start();
+    let dir = 1, freq = 600;
+    dangKeu = setInterval(() => {
+      freq += dir * 40;
+      if (freq > 900 || freq < 500) dir *= -1;
+      oscillator.frequency.setValueAtTime(freq, audioCtx.currentTime);
+    }, 60);
+  }
+  function dungCoi() {
+    if (oscillator) { oscillator.stop(); oscillator.disconnect(); }
+    if (typeof dangKeu === "number") clearInterval(dangKeu);
+    dangKeu = false;
+  }
+
+  // ============== LẮNG NGHE DỮ LIỆU TỪNG NODE ==============
+  DANH_SACH.forEach(vt => {
+    onValue(ref(db, "/sensor/" + vt.id), (snap) => {
+      const n = snap.val();
+      const the = document.getElementById("the-" + vt.id);
+      if (!n) return;
+
+      if (n.ten) document.getElementById("ten-" + vt.id).textContent = n.ten;
+
+      const online = n.timestamp && (Date.now() - n.timestamp) < 30000;
+      the.classList.toggle("offline-card", !online);
+      const badge = document.getElementById("badge-" + vt.id);
+      badge.className = "badge " + (online ? "online" : "offline");
+      document.getElementById("badge-text-" + vt.id).textContent = online ? "đang hoạt động" : "mất kết nối";
+
+      if (typeof n.temp === "number") document.getElementById("temp-" + vt.id).textContent = n.temp.toFixed(1);
+      if (typeof n.hum === "number") document.getElementById("hum-" + vt.id).textContent = n.hum.toFixed(0);
+
+      const dongNgap = document.getElementById("flood-" + vt.id);
+      const ngap = n.rain === "CO";
+      the.classList.toggle("bao-dong", ngap);
+      dongNgap.textContent = ngap ? "🚨 ĐANG NGẬP NƯỚC — kiểm tra ngay!" : "💧 Không phát hiện ngập";
+
+      if (n.timestamp) {
+        document.getElementById("time-" + vt.id).textContent =
+          "cập nhật: " + new Date(n.timestamp).toLocaleTimeString("vi-VN", { hour12: false });
+      }
+
+      capNhatTomTat();
+    });
+  });
+
+  function capNhatTomTat() {
+    let soOnline = 0, soOffline = 0, coNgap = false;
+    DANH_SACH.forEach(vt => {
+      const the = document.getElementById("the-" + vt.id);
+      if (the.classList.contains("offline-card")) soOffline++; else soOnline++;
+      if (the.classList.contains("bao-dong")) coNgap = true;
+    });
+    const tomTat = document.getElementById("tom-tat");
+    const tong = DANH_SACH.length;
+    if (coNgap) {
+      tomTat.innerHTML = `<span class="cham danger"></span>CẢNH BÁO NGẬP NƯỚC · ${soOnline}/${tong} online`;
+      batCoi();
+    } else if (soOffline > 0) {
+      tomTat.innerHTML = `<span class="cham warn"></span>${soOffline} vị trí mất kết nối · ${soOnline}/${tong} online`;
+      dungCoi();
+    } else {
+      tomTat.innerHTML = `<span class="cham ok"></span>Tất cả bình thường · ${soOnline}/${tong} online`;
+      dungCoi();
+    }
+  }
+</script>
+</body>
+</html>
